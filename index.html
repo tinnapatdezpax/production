@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <title>Production Calendar</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 20px; }
+    h2 { text-align: center; margin-bottom: 10px; color: #555; display: inline-block; }
+    .header-bar {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      margin-bottom: 15px;
+      gap: 15px;
+    }
+    .nav-btn {
+      border: none;
+      background: none;
+      font-size: 20px;
+      cursor: pointer;
+      color: #444;
+    }
+    .calendar {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 1px;
+      background: #ccc;
+    }
+    .day, .header {
+      min-height: 100px;
+      background: #fff;
+      padding: 5px;
+      font-size: 12px;
+      position: relative;
+    }
+    .header {
+      background: #f7f7f7;
+      font-weight: bold;
+      text-align: center;
+    }
+    .day-num {
+      font-weight: bold;
+      margin-bottom: 5px;
+    }
+    .tag {
+      display: inline-block;
+      padding: 2px 5px;
+      margin: 1px 0;
+      border-radius: 4px;
+      font-size: 11px;
+      color: #fff;
+    }
+    .status-Quotes { background: #4a90e2; }
+    .status-Giveaway { background: #f5a623; }
+    .status-Reel { background: #d0021b; }
+    #details { margin-top: 20px; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { border: 1px solid #ccc; padding: 6px; font-size: 13px; }
+    th { background: #f2f2f2; }
+  </style>
+</head>
+<body>
+  <div class="header-bar">
+    <button class="nav-btn" onclick="changeMonth(-1)">&#8592;</button>
+    <h2 id="monthYear"></h2>
+    <button class="nav-btn" onclick="changeMonth(1)">&#8594;</button>
+  </div>
+
+  <div class="calendar" id="calendar"></div>
+  <div id="details"></div>
+
+  <script>
+    const sheetUrl = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRVr2QYbw-tZ1RATaHcrFbrcITuKm_TcYM0V9TE9AuO1QIK1U2Mv-Rgh-lyUHS5M7Hkx7KsLuNZy3f0/gviz/tq?sheet=Sheet1";
+    let allData = [];
+    let currentMonth = new Date().getMonth();
+    let currentYear = new Date().getFullYear();
+
+    // โหลดข้อมูลจาก Google Sheet
+    function loadData() {
+      fetch(sheetUrl)
+        .then(res => res.text())
+        .then(rep => {
+          const data = JSON.parse(rep.substr(47).slice(0, -2));
+          const table = data.table.rows.map(r => r.c.map(c => c ? c.v : ""));
+          allData = table.map(row => ({
+            no: row[0],
+            category: row[1],
+            customer: row[2],
+            productName: row[3],
+            productCode: row[4],
+            qty: row[5],
+            orderDate: row[6],
+            jobType: row[7],
+            estFinish: row[13],   // วันที่คาดว่าจะผลิตเสร็จ (ระบบคำนวณ)
+            status: row[18],      // สถานะการผลิต
+            orderLink: row[23],
+            row: row
+          }));
+          renderCalendar(currentYear, currentMonth);
+        });
+    }
+
+    // สร้างปฏิทิน
+    function renderCalendar(year, month) {
+      document.getElementById("monthYear").innerText = 
+        new Date(year, month).toLocaleString("th-TH", { month: "long", year: "numeric" });
+
+      const firstDay = new Date(year, month, 1);
+      const startDay = firstDay.getDay() === 0 ? 6 : firstDay.getDay() - 1; // Monday start
+      const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+      const calendar = document.getElementById("calendar");
+      calendar.innerHTML = "";
+
+      // สร้าง header วัน
+      const weekdays = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+      weekdays.forEach(d => {
+        const cell = document.createElement("div");
+        cell.className = "header";
+        cell.innerText = d;
+        calendar.appendChild(cell);
+      });
+
+      // เติมช่องว่างก่อนวันที่ 1
+      for (let i = 0; i < startDay; i++) {
+        const empty = document.createElement("div");
+        empty.className = "day";
+        calendar.appendChild(empty);
+      }
+
+      // เติมวันในเดือน
+      for (let d = 1; d <= daysInMonth; d++) {
+        const dateStr = `${year}-${String(month+1).padStart(2,"0")}-${String(d).padStart(2,"0")}`;
+        const dayCell = document.createElement("div");
+        dayCell.className = "day";
+        dayCell.innerHTML = `<div class="day-num">${d}</div>`;
+
+        // ดึงงานในวันนี้
+        const items = allData.filter(r => {
+          if (!r.estFinish) return false;
+          const dt = new Date(r.estFinish);
+          const ds = dt.toISOString().split("T")[0];
+          return ds === dateStr;
+        });
+
+        // แสดงสถานะเป็น tag
+        const uniqueStatuses = [...new Set(items.map(r => r.status))];
+        uniqueStatuses.forEach(st => {
+          const tag = document.createElement("div");
+          tag.className = "tag status-" + st;
+          tag.innerText = st;
+          dayCell.appendChild(tag);
+        });
+
+        // คลิกเพื่อดูรายละเอียด
+        if (items.length > 0) {
+          dayCell.style.cursor = "pointer";
+          dayCell.onclick = () => showDetails(dateStr, items);
+        }
+
+        calendar.appendChild(dayCell);
+      }
+    }
+
+    // เลื่อนเดือน
+    function changeMonth(offset) {
+      currentMonth += offset;
+      if (currentMonth < 0) {
+        currentMonth = 11;
+        currentYear -= 1;
+      } else if (currentMonth > 11) {
+        currentMonth = 0;
+        currentYear += 1;
+      }
+      renderCalendar(currentYear, currentMonth);
+      document.getElementById("details").innerHTML = ""; // clear details
+    }
+
+    // แสดงรายละเอียดในตาราง
+    function showDetails(dateStr, rows) {
+      let html = `<h3>รายละเอียดวันที่ ${dateStr}</h3><table><tr>`;
+      const headers = ["No.","Category","ลูกค้า/ร้าน","งานสินค้า","รหัสสินค้า","จำนวน","วันที่ Order","รูปแบบงาน","สถานะ","Order Link"];
+      headers.forEach(h => html += `<th>${h}</th>`);
+      html += `</tr>`;
+      rows.forEach(r => {
+        html += `<tr>`;
+        html += `<td>${r.no}</td>`;
+        html += `<td>${r.category}</td>`;
+        html += `<td>${r.customer}</td>`;
+        html += `<td>${r.productName}</td>`;
+        html += `<td>${r.productCode}</td>`;
+        html += `<td>${r.qty}</td>`;
+        html += `<td>${r.orderDate}</td>`;
+        html += `<td>${r.jobType}</td>`;
+        html += `<td>${r.status}</td>`;
+        html += `<td><a href="${r.orderLink}" target="_blank">ลิงก์</a></td>`;
+        html += `</tr>`;
+      });
+      html += `</table>`;
+      document.getElementById("details").innerHTML = html;
+    }
+
+    loadData();
+  </script>
+</body>
+</html>
